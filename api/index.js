@@ -1,38 +1,44 @@
 const express = require('express');
 const cors = require('cors');
+const mysql = require('mysql2/promise'); // version avec async/await
 
 const app = express();
-app.use(cors());          // autorise les appels venant d'un autre port (le front)
-app.use(express.json());  // permet de lire le JSON envoyé dans req.body
+app.use(cors());
+app.use(express.json());
 
-let tasks = [];           // stockage temporaire : tout est perdu au redémarrage
-let nextId = 1;
-
-// READ : liste toutes les tâches
-app.get('/tasks', (req, res) => {
-  res.json(tasks);
+// Pool = plusieurs connexions réutilisables vers MySQL
+const db = mysql.createPool({
+  host: process.env.DB_HOST,       // "db" (venu du docker-compose)
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
 });
 
-// CREATE : ajoute une tâche
-app.post('/tasks', (req, res) => {
-  const task = { id: nextId++, title: req.body.title, done: false };
-  tasks.push(task);
-  res.status(201).json(task); // 201 = "créé"
+app.get('/tasks', async (req, res) => {
+  const [rows] = await db.query('SELECT * FROM tasks ORDER BY id DESC');
+  res.json(rows);
 });
 
-// UPDATE : modifie une tâche
-app.put('/tasks/:id', (req, res) => {
-  const task = tasks.find(t => t.id === Number(req.params.id));
-  if (!task) return res.status(404).json({ error: 'Tâche introuvable' });
-  if (req.body.title !== undefined) task.title = req.body.title;
-  if (req.body.done !== undefined) task.done = req.body.done;
-  res.json(task);
+app.post('/tasks', async (req, res) => {
+  // Les ? évitent les injections SQL
+  const [result] = await db.query('INSERT INTO tasks (title) VALUES (?)', [req.body.title]);
+  res.status(201).json({ id: result.insertId, title: req.body.title, done: false });
 });
 
-// DELETE : supprime une tâche
-app.delete('/tasks/:id', (req, res) => {
-  tasks = tasks.filter(t => t.id !== Number(req.params.id));
-  res.status(204).end(); // 204 = "ok, rien à renvoyer"
+app.put('/tasks/:id', async (req, res) => {
+  const { title, done } = req.body;
+  await db.query(
+    'UPDATE tasks SET title = COALESCE(?, title), done = COALESCE(?, done) WHERE id = ?',
+    [title ?? null, done ?? null, req.params.id] // COALESCE garde l'ancienne valeur si null
+  );
+  const [rows] = await db.query('SELECT * FROM tasks WHERE id = ?', [req.params.id]);
+  if (rows.length === 0) return res.status(404).json({ error: 'Tâche introuvable' });
+  res.json(rows[0]);
+});
+
+app.delete('/tasks/:id', async (req, res) => {
+  await db.query('DELETE FROM tasks WHERE id = ?', [req.params.id]);
+  res.status(204).end();
 });
 
 app.listen(3000, () => console.log('API sur le port 3000'));
