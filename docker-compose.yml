@@ -1,37 +1,43 @@
 services:
-  front:
-    build: ./front
-    ports:
-      - "8080:80"     # Nginx écoute sur 80 dans le conteneur
-    depends_on:
-      - api
   db:
-    image: mysql:8                       # image officielle, rien à construire
-    environment:                         # MySQL crée la base et l'utilisateur avec ça
+    image: mysql:8
+    environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MYSQL_DATABASE: ${DB_NAME}
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - db_data:/var/lib/mysql           # garde les données 
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql  # script lancé au 1er démarrage
-    healthcheck:                         # vérifie que MySQL est prêt
+      - db_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 5s
       retries: 10
 
   api:
-    build: ./api                         # construit l'image depuis api/Dockerfile
+    build: ./api
     ports:
       - "3000:3000"
     environment:
-      DB_HOST: db                        # le NOM DU SERVICE sert d'adresse
+      DB_HOST: db
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
     depends_on:
       db:
-        condition: service_healthy       # attend que MySQL soit prêt
+        condition: service_healthy
+      ml:
+        condition: service_started
+
+  ml:
+    build: ./ml
+
+  front:
+    build: ./front
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
 
 volumes:
   db_data:

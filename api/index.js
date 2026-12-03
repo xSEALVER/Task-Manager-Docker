@@ -20,9 +20,21 @@ app.get('/tasks', async (req, res) => {
 });
 
 app.post('/tasks', async (req, res) => {
-  // Les ? évitent les injections SQL
-  const [result] = await db.query('INSERT INTO tasks (title) VALUES (?)', [req.body.title]);
-  res.status(201).json({ id: result.insertId, title: req.body.title, done: false });
+  let priority = 'normale';                 // valeur par défaut si le service IA ne répond pas
+  try {
+    const r = await fetch('http://ml:8000/predict', {  // "ml" = nom du service
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: req.body.title }),
+    });
+    priority = (await r.json()).priority;
+  } catch (e) {
+    console.error('Service IA indisponible', e.message);
+  }
+  const [result] = await db.query(
+    'INSERT INTO tasks (title, priority) VALUES (?, ?)', [req.body.title, priority]
+  );
+  res.status(201).json({ id: result.insertId, title: req.body.title, done: false, priority });
 });
 
 app.put('/tasks/:id', async (req, res) => {
